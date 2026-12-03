@@ -1,5 +1,5 @@
 ﻿# Сборка установщика «Скрина»: dist\SkrinSetup-<версия>.exe
-# Нужно: Python с PySide6, pyaudiowpatch, pyinstaller, Pillow; Inno Setup 6; bin\ffmpeg.exe (сборка 8.1).
+# Нужно: Python с PySide6, pyaudiowpatch, pyinstaller, Pillow; Inno Setup 6; bin\ffmpeg.exe (сборка 8.1) и bin\legacy\ffmpeg.exe (7.1) — их качает tools\get-ffmpeg.ps1.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 

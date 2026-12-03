@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
 
 import winapi
 from audio import AudioCapture, AudioHost
-from config import FFMPEG, px, scale_for
+from config import FFMPEG, FFMPEG_LEGACY, px, scale_for
 
 NOWIN = subprocess.CREATE_NO_WINDOW
 log = logging.getLogger("skrin")
@@ -26,18 +26,32 @@ ENCODER_NAMES = {"nvenc": "видеокарта NVIDIA (NVENC)", "amf": "вид�
 QUALITY_Q = {"normal": 28, "high": 23, "max": 19}
 
 
+def _probe(ff, codec):
+    """Открывается ли кодировщик в этом ffmpeg (проба 3 кадра)."""
+    try:
+        r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                            "color=black:size=320x240:rate=30", "-frames:v", "3", "-c:v", codec, "-f", "null", "-"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           creationflags=NOWIN, timeout=20)
+        return r.returncode == 0, r.stderr.strip()[-300:]
+    except Exception as e:
+        return False, str(e)
+
+
 def detect_encoder():
-    """Какой кодировщик видеокарты работает на этом ПК (проба 3 кадра)."""
-    for name, codec in (("nvenc", "h264_nvenc"), ("amf", "h264_amf")):
-        try:
-            r = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
-                                "color=black:size=320x240:rate=30", "-frames:v", "3", "-c:v", codec, "-f", "null", "-"],
-                               capture_output=True, creationflags=NOWIN, timeout=20)
-            if r.returncode == 0:
-                return name
-        except Exception:
-            pass
-    return "x264"
+    """Какой кодировщик видеокарты работает на этом ПК и каким ffmpeg: (имя, путь к ffmpeg).
+    Основной ffmpeg 8.1 открывает NVENC только на драйвере NVIDIA 570+; на драйвере постарше
+    (например, 560) пробуем запасной ffmpeg 7.1 — ему хватает 551+."""
+    ok, err = _probe(FFMPEG, "h264_nvenc")
+    if ok:
+        return "nvenc", FFMPEG
+    if "nvenc API version" in err or "Nvidia driver" in err:
+        log.info("NVENC в основном ffmpeg не открылся: %s", err.splitlines()[0] if err else "")
+        if Path(FFMPEG_LEGACY).exists() and _probe(FFMPEG_LEGACY, "h264_nvenc")[0]:
+            return "nvenc", FFMPEG_LEGACY
+    if _probe(FFMPEG, "h264_amf")[0]:
+        return "amf", FFMPEG
+    return "x264", FFMPEG
 
 
 def media_duration(path):
@@ -60,6 +74,7 @@ class Recorder(QObject):
         self.active = False
         self.stopping = False
         self.encoder = None
+        self.enc_ffmpeg = FFMPEG  # каким ffmpeg писать видео кодировщиком self.encoder
         self.audio = AudioHost()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.audio.refresh_if_stale)
@@ -67,8 +82,9 @@ class Recorder(QObject):
         threading.Thread(target=self._detect, daemon=True).start()
 
     def _detect(self):
-        self.encoder = detect_encoder()
-        log.info("кодировщик видео: %s", self.encoder)
+        self.encoder, self.enc_ffmpeg = detect_encoder()
+        log.info("кодировщик видео: %s%s", self.encoder,
+                 " (запасной ffmpeg 7.1 — старый драйвер NVIDIA)" if self.enc_ffmpeg != FFMPEG else "")
 
     def start(self, rect: QRect, mic: bool, system: bool, cfg):
         outputs = winapi.dxgi_outputs()
@@ -154,7 +170,8 @@ class Recorder(QObject):
         else:
             vargs = ["-vf", "hwdownload,format=bgra", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(q - 1),
                      "-pix_fmt", "yuv420p"]
-        cmd = [FFMPEG, "-hide_banner", "-nostats", "-loglevel", "warning", "-y", "-f", "lavfi", "-i", self.src,
+        ff = self.enc_ffmpeg if enc == self.encoder else FFMPEG
+        cmd = [ff, "-hide_banner", "-nostats", "-loglevel", "warning", "-y", "-f", "lavfi", "-i", self.src,
                *vargs, "-g", str(self.fps * 2), str(self.video)]
         self.logf = open(self.tmp / f"ffmpeg-{enc}.log", "wb")
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.logf,

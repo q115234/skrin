@@ -40,6 +40,7 @@ Name: "desktopicon"; Description: "Значок на рабочем столе";
 [Files]
 Source: "dist\Skrin\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\bin\ffmpeg.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
+Source: "..\bin\legacy\ffmpeg.exe"; DestDir: "{app}\bin\legacy"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Скрин"; Filename: "{app}\Skrin.exe"

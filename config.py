@@ -6,7 +6,7 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 APP_NAME = "Skrin"
 SITE_URL = "https://website18.ru/skrin/"
 UPDATE_URL = SITE_URL + "latest.json"
@@ -16,6 +16,8 @@ FROZEN = getattr(sys, "frozen", False)  # собран PyInstaller'ом (уст�
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 BIN = APP_DIR / "bin"
 FFMPEG = str(BIN / "ffmpeg.exe")
+# ffmpeg 7.1 (NVIDIA SDK 12.2): NVENC на драйверах NVIDIA 551+, когда основному 8.1 нужен 570+
+FFMPEG_LEGACY = str(BIN / "legacy" / "ffmpeg.exe")
 
 DATA = Path(os.environ.get("APPDATA", Path.home())) / "Skrin"
 DATA.mkdir(parents=True, exist_ok=True)
